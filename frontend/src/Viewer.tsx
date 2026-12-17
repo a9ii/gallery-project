@@ -6,10 +6,12 @@ import {
   TransformComponent,
   type ReactZoomPanPinchRef,
 } from "react-zoom-pan-pinch";
-import { Dialog } from "radix-ui";
+import { Dialog, Tooltip } from "radix-ui";
 import { toast } from "sonner";
 import {
   X,
+  LoaderCircle,
+  RefreshCw,
   ZoomIn,
   ZoomOut,
   RotateCcw,
@@ -54,6 +56,32 @@ export default function Viewer({
   const [trigger] = useState(() => document.activeElement as HTMLElement);
   const p = data?.data,
     m = data?.meta;
+  // Keep the choice across photos, but never opt the next viewing session into large transfers.
+  const [hd, setHd] = useState(false);
+  const [attempt, retry] = useState(0);
+  const [result, setResult] = useState<{ key: string; ok: boolean }>();
+  const automatic = zoom || p?.mimeType === "image/gif";
+  const original = !!p && (hd || automatic);
+  const requestKey = p?.originalUrl + ":" + attempt;
+  const ready = original && result?.key === requestKey && result.ok;
+  const unavailable = original && result?.key === requestKey && !result.ok;
+  const loading = original && !ready && !unavailable;
+  const qualityLabel = unavailable
+    ? "إعادة تحميل الأصل"
+    : hd
+      ? "العودة إلى المعاينة"
+      : "عرض بالدقة الأصلية";
+  function changeQuality() {
+    wake();
+    if (unavailable) {
+      retry((n) => n + 1);
+      setHd(true);
+    } else {
+      if (!hd) toggle(false);
+      else if (zoom) ref.current?.resetTransform();
+      setHd(!hd);
+    }
+  }
   function close() {
     if (loc.state?.inside && history.state?.idx > 0) go(-1);
     else go(root + loc.search, { replace: true });
@@ -87,6 +115,7 @@ export default function Viewer({
     };
   }, []);
   useEffect(() => {
+    setResult(undefined);
     high(false);
     failed(false);
     wake();
@@ -101,9 +130,10 @@ export default function Viewer({
     return () => images.forEach((x) => x.removeAttribute("src"));
   }, [m]);
   useEffect(() => {
-    const tick = play && m ? window.setTimeout(() => move(1), secs * 1000) : 0;
+    const tick =
+      play && m && !loading ? window.setTimeout(() => move(1), secs * 1000) : 0;
     return () => clearTimeout(tick);
-  }, [play, secs, id, m]);
+  }, [play, secs, id, m, loading]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
@@ -127,8 +157,18 @@ export default function Viewer({
       e.preventDefault();
       wake();
     }
+    function escape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || document.fullscreenElement) return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    }
+    window.addEventListener("keydown", escape, true);
     window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("keydown", escape, true);
+      window.removeEventListener("keydown", key);
+    };
   });
   const link = new URL(root + "/photo/" + id, c.VITE_SITE_URL).href;
   return (
@@ -149,7 +189,7 @@ export default function Viewer({
             e.preventDefault();
             trigger?.focus({ preventScroll: true });
           }}
-          className={"viewer " + (!visible && !info ? "quiet" : "")}
+          className={"viewer " + (!visible && !info && !loading ? "quiet" : "")}
           onPointerMove={wake}
           onPointerDown={wake}
           onKeyDown={wake}
@@ -197,28 +237,66 @@ export default function Viewer({
                     wrapperStyle={{ width: "100%", height: "100%" }}
                     contentStyle={{ width: "100%", height: "100%" }}
                   >
-                    <img className="layer" alt="" src={thumb(p, 520)} />
+                    <img
+                      className="layer"
+                      alt=""
+                      hidden={ready}
+                      src={thumb(p, 520)}
+                    />
                     <img
                       className="layer sharp"
                       key={p.previewUrl}
-                      alt={p.name}
+                      hidden={ready}
+                      alt={ready ? "" : p.name}
                       src={p.previewUrl}
                       onLoad={(e) => e.currentTarget.classList.add("loaded")}
                       onError={() => failed(true)}
                     />
-                    {(zoom || p.mimeType === "image/gif") && (
+                    {original && (
                       <img
-                        className="layer sharp"
-                        alt=""
+                        key={requestKey}
+                        className={
+                          "layer original" + (ready ? "" : " invisible")
+                        }
+                        alt={ready ? p.name : ""}
                         src={p.originalUrl}
-                        onLoad={(e) => e.currentTarget.classList.add("loaded")}
-                        onError={() => failed(true)}
+                        fetchPriority="high"
+                        onLoad={() => setResult({ key: requestKey, ok: true })}
+                        onError={() =>
+                          setResult({ key: requestKey, ok: false })
+                        }
                       />
                     )}
                   </TransformComponent>
                 </TransformWrapper>
               </div>
-              {bad && <span className="failed">تعذّر تحميل الصورة كاملة</span>}
+              {unavailable ? (
+                <div className="failed quality-error" role="alert">
+                  تعذّر تحميل الأصل
+                  <button onClick={changeQuality}>إعادة المحاولة</button>
+                  {hd && (
+                    <button
+                      onClick={() => {
+                        setHd(false);
+                        ref.current?.resetTransform();
+                      }}
+                    >
+                      إلغاء
+                    </button>
+                  )}
+                </div>
+              ) : (
+                bad &&
+                !ready &&
+                !loading && <span className="failed">تعذّر تحميل المعاينة</span>
+              )}
+              <span role="status" className="sr-only">
+                {loading
+                  ? "جارٍ تحميل الصورة الأصلية"
+                  : ready
+                    ? "تُعرض الصورة الأصلية"
+                    : ""}
+              </span>
               <bdi className="counter control">
                 {m.index + 1} / {m.total}
               </bdi>
@@ -283,6 +361,39 @@ export default function Viewer({
                 </Icon>
               </div>
               <div className="sharing control">
+                <Tooltip.Root>
+                  <Tooltip.Trigger asChild>
+                    <button
+                      type="button"
+                      className="quality"
+                      aria-label="الدقة الأصلية"
+                      aria-pressed={hd}
+                      aria-busy={loading}
+                      data-ready={ready && hd}
+                      onClick={changeQuality}
+                    >
+                      {loading ? (
+                        <LoaderCircle className="animate-spin" />
+                      ) : unavailable ? (
+                        <RefreshCw />
+                      ) : (
+                        <span>HD</span>
+                      )}
+                    </button>
+                  </Tooltip.Trigger>
+                  <Tooltip.Portal>
+                    <Tooltip.Content
+                      className="tip"
+                      side="bottom"
+                      sideOffset={8}
+                    >
+                      {loading ? "جارٍ تحميل الأصل" : qualityLabel} ·{" "}
+                      <bdi dir="ltr">
+                        {p.width} × {p.height}
+                      </bdi>
+                    </Tooltip.Content>
+                  </Tooltip.Portal>
+                </Tooltip.Root>
                 {c.VITE_ENABLE_DOWNLOAD && (
                   <a
                     className="icon"
@@ -302,6 +413,13 @@ export default function Viewer({
               {info && (
                 <aside>
                   <bdi>{p.name}</bdi>
+                  <p>
+                    {loading
+                      ? "جارٍ تحميل الأصل"
+                      : ready
+                        ? "الدقة الأصلية"
+                        : "معاينة"}
+                  </p>
                   <p dir="ltr">
                     {p.width} × {p.height} · {(p.fileSize / 1048576).toFixed(2)}{" "}
                     MB
