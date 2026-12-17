@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1,viewport-fit=cover"
+    />
+    <title>معرض الصور</title>
+    <meta
+      name="description"
+      content="تصفّح الألبومات واستكشف الصور بحجمها الكامل"
+    />
+    <meta property="og:title" content="معرض الصور" />
+    <meta property="og:type" content="website" />
+    <meta
+      property="og:description"
+      content="تصفّح الألبومات واستكشف الصور بحجمها الكامل"
+    />
+    <meta name="theme-color" content="#09090b" />
+    <link rel="icon" href="/mark.svg" />
+    <link rel="manifest" href="/gallery.webmanifest" />
+    <script src="/config.js"></script>
+    <script>
+      /* Start the featured cover while the application bundle is loading. */
+      try {
+        const config = { ...__PUBLIC__, ...window.galleryConfig };
+        if (
+          location.pathname === "/" &&
+          !location.search &&
+          config.VITE_API_BASE_URL &&
+          config.VITE_ENABLE_FEATURED_ALBUM !== "false"
+        ) {
+          const url = new URL(config.VITE_API_BASE_URL);
+          url.searchParams.set("action", "albums");
+          url.searchParams.set("limit", "5");
+          const ctrl = new AbortController();
+          const timeout = setTimeout(() => ctrl.abort(), 12000);
+          window.galleryFirst = fetch(url, { signal: ctrl.signal })
+            .then(async (res) => {
+              if (!res.ok) return null;
+              const json = await res.json();
+              if (json.data?.length) {
+                const source = new URL(json.data[0].cover.thumbnailUrl);
+                if (source.origin === url.origin) {
+                  const link = document.createElement("link");
+                  link.rel = "preload";
+                  link.as = "image";
+                  link.fetchPriority = "high";
+                  link.imageSizes = "100vw";
+                  link.imageSrcset = [160, 320, 520, 640, 960, 1280, 1600, 2000]
+                    .map((w) => {
+                      source.searchParams.set("w", w);
+                      return source.href + " " + w + "w";
+                    })
+                    .join(",");
+                  document.head.append(link);
+                }
+              }
+              return json;
+            })
+            .catch(() => null)
+            .finally(() => clearTimeout(timeout));
+        }
+      } catch {}
+    </script>
+    <script>
+      try {
+        let theme =
+          localStorage.theme ||
+          window.galleryConfig?.VITE_DEFAULT_THEME ||
+          "__THEME__";
+        document.documentElement.dataset.theme = theme;
+      } catch {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
