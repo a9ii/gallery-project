@@ -928,3 +928,56 @@ h3 {
     font-size: clamp(27px, 8.7vw, 36px);
   }
 }
+
+/* Original-resolution switch */
+.viewer .quality {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 50%;
+  color: white;
+}
+.quality span {
+  font:
+    700 12px/1.15 "Inter Variable",
+    sans-serif;
+  border: 1.5px solid;
+  border-radius: 5px;
+  padding: 2px 3px;
+}
+.quality:hover {
+  background: #ffffff26;
+}
+.quality[aria-busy="true"] {
+  color: #f1d8ae;
+}
+.quality[data-ready="true"] span {
+  color: #17140f;
+  background: #f1d8ae;
+  border-color: #f1d8ae;
+}
+.viewer .quality-error {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 6px 14px;
+  font-size: 14px;
+}
+.quality-error button {
+  min-height: 44px;
+  color: #f1d8ae;
+}
+.viewer .original {
+  transition: none;
+}
+.viewer .layer[hidden] {
+  display: none;
+}
+@media (max-width: 365px) {
+  .viewer .counter {
+    top: calc(max(18px, env(safe-area-inset-top)) + 60px);
+    right: 8px;
+  }
+}
